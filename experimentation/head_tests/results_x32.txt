@@ -1,0 +1,309 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 14552.62it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+decoder.bias      | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8390
+Epoch 2: Avg Loss: 0.7095
+Epoch 3: Avg Loss: 0.5260
+Epoch 4: Avg Loss: 0.3667
+Epoch 5: Avg Loss: 0.2635
+Epoch 6: Avg Loss: 0.1982
+Epoch 7: Avg Loss: 0.1545
+Epoch 8: Avg Loss: 0.1237
+Epoch 9: Avg Loss: 0.1010
+Epoch 10: Avg Loss: 0.0837
+Epoch 11: Avg Loss: 0.0703
+Epoch 12: Avg Loss: 0.0595
+Epoch 13: Avg Loss: 0.0509
+Epoch 14: Avg Loss: 0.0443
+Epoch 15: Avg Loss: 0.0390
+Epoch 16: Avg Loss: 0.0348
+Correct: 56
+Total: 100
+Accuracy: 0.56
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 11379.10it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.norm.weight  | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8420
+Epoch 2: Avg Loss: 0.7299
+Epoch 3: Avg Loss: 0.5612
+Epoch 4: Avg Loss: 0.3922
+Epoch 5: Avg Loss: 0.2783
+Epoch 6: Avg Loss: 0.2066
+Epoch 7: Avg Loss: 0.1594
+Epoch 8: Avg Loss: 0.1259
+Epoch 9: Avg Loss: 0.1007
+Epoch 10: Avg Loss: 0.0818
+Epoch 11: Avg Loss: 0.0672
+Epoch 12: Avg Loss: 0.0554
+Epoch 13: Avg Loss: 0.0455
+Epoch 14: Avg Loss: 0.0378
+Epoch 15: Avg Loss: 0.0321
+Epoch 16: Avg Loss: 0.0276
+Correct: 57
+Total: 100
+Accuracy: 0.57
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 21553.79it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8459
+Epoch 2: Avg Loss: 0.6703
+Epoch 3: Avg Loss: 0.4525
+Epoch 4: Avg Loss: 0.3190
+Epoch 5: Avg Loss: 0.2359
+Epoch 6: Avg Loss: 0.1800
+Epoch 7: Avg Loss: 0.1406
+Epoch 8: Avg Loss: 0.1114
+Epoch 9: Avg Loss: 0.0895
+Epoch 10: Avg Loss: 0.0730
+Epoch 11: Avg Loss: 0.0606
+Epoch 12: Avg Loss: 0.0510
+Epoch 13: Avg Loss: 0.0436
+Epoch 14: Avg Loss: 0.0377
+Epoch 15: Avg Loss: 0.0330
+Epoch 16: Avg Loss: 0.0293
+Correct: 51
+Total: 100
+Accuracy: 0.51
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 19137.07it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8397
+Epoch 2: Avg Loss: 0.7071
+Epoch 3: Avg Loss: 0.5079
+Epoch 4: Avg Loss: 0.3427
+Epoch 5: Avg Loss: 0.2423
+Epoch 6: Avg Loss: 0.1829
+Epoch 7: Avg Loss: 0.1444
+Epoch 8: Avg Loss: 0.1170
+Epoch 9: Avg Loss: 0.0962
+Epoch 10: Avg Loss: 0.0800
+Epoch 11: Avg Loss: 0.0670
+Epoch 12: Avg Loss: 0.0568
+Epoch 13: Avg Loss: 0.0486
+Epoch 14: Avg Loss: 0.0421
+Epoch 15: Avg Loss: 0.0369
+Epoch 16: Avg Loss: 0.0328
+Correct: 58
+Total: 100
+Accuracy: 0.58
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 17370.94it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.norm.weight  | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8351
+Epoch 2: Avg Loss: 0.7104
+Epoch 3: Avg Loss: 0.5618
+Epoch 4: Avg Loss: 0.4194
+Epoch 5: Avg Loss: 0.3105
+Epoch 6: Avg Loss: 0.2363
+Epoch 7: Avg Loss: 0.1860
+Epoch 8: Avg Loss: 0.1504
+Epoch 9: Avg Loss: 0.1239
+Epoch 10: Avg Loss: 0.1035
+Epoch 11: Avg Loss: 0.0875
+Epoch 12: Avg Loss: 0.0748
+Epoch 13: Avg Loss: 0.0646
+Epoch 14: Avg Loss: 0.0563
+Epoch 15: Avg Loss: 0.0495
+Epoch 16: Avg Loss: 0.0439
+Correct: 60
+Total: 100
+Accuracy: 0.6
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 21557.10it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8441
+Epoch 2: Avg Loss: 0.7329
+Epoch 3: Avg Loss: 0.5785
+Epoch 4: Avg Loss: 0.4041
+Epoch 5: Avg Loss: 0.2771
+Epoch 6: Avg Loss: 0.2039
+Epoch 7: Avg Loss: 0.1581
+Epoch 8: Avg Loss: 0.1263
+Epoch 9: Avg Loss: 0.1028
+Epoch 10: Avg Loss: 0.0847
+Epoch 11: Avg Loss: 0.0707
+Epoch 12: Avg Loss: 0.0597
+Epoch 13: Avg Loss: 0.0512
+Epoch 14: Avg Loss: 0.0445
+Epoch 15: Avg Loss: 0.0391
+Epoch 16: Avg Loss: 0.0351
+Correct: 59
+Total: 100
+Accuracy: 0.59
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 15466.06it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8420
+Epoch 2: Avg Loss: 0.7043
+Epoch 3: Avg Loss: 0.4986
+Epoch 4: Avg Loss: 0.3459
+Epoch 5: Avg Loss: 0.2469
+Epoch 6: Avg Loss: 0.1796
+Epoch 7: Avg Loss: 0.1362
+Epoch 8: Avg Loss: 0.1075
+Epoch 9: Avg Loss: 0.0867
+Epoch 10: Avg Loss: 0.0706
+Epoch 11: Avg Loss: 0.0581
+Epoch 12: Avg Loss: 0.0484
+Epoch 13: Avg Loss: 0.0410
+Epoch 14: Avg Loss: 0.0352
+Epoch 15: Avg Loss: 0.0306
+Epoch 16: Avg Loss: 0.0268
+Correct: 61
+Total: 100
+Accuracy: 0.61
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 16769.71it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8285
+Epoch 2: Avg Loss: 0.6721
+Epoch 3: Avg Loss: 0.4834
+Epoch 4: Avg Loss: 0.3378
+Epoch 5: Avg Loss: 0.2471
+Epoch 6: Avg Loss: 0.1863
+Epoch 7: Avg Loss: 0.1440
+Epoch 8: Avg Loss: 0.1137
+Epoch 9: Avg Loss: 0.0914
+Epoch 10: Avg Loss: 0.0747
+Epoch 11: Avg Loss: 0.0620
+Epoch 12: Avg Loss: 0.0523
+Epoch 13: Avg Loss: 0.0449
+Epoch 14: Avg Loss: 0.0392
+Epoch 15: Avg Loss: 0.0345
+Epoch 16: Avg Loss: 0.0307
+Correct: 60
+Total: 100
+Accuracy: 0.6
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 12977.07it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+decoder.bias      | UNEXPECTED |  | 
+head.norm.weight  | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8293
+Epoch 2: Avg Loss: 0.6671
+Epoch 3: Avg Loss: 0.4881
+Epoch 4: Avg Loss: 0.3507
+Epoch 5: Avg Loss: 0.2607
+Epoch 6: Avg Loss: 0.1993
+Epoch 7: Avg Loss: 0.1557
+Epoch 8: Avg Loss: 0.1235
+Epoch 9: Avg Loss: 0.0989
+Epoch 10: Avg Loss: 0.0796
+Epoch 11: Avg Loss: 0.0648
+Epoch 12: Avg Loss: 0.0533
+Epoch 13: Avg Loss: 0.0443
+Epoch 14: Avg Loss: 0.0374
+Epoch 15: Avg Loss: 0.0321
+Epoch 16: Avg Loss: 0.0281
+Correct: 53
+Total: 100
+Accuracy: 0.53
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Using: mps
+Loading weights:   0%|          | 0/134 [00:00<?, ?it/s]Loading weights: 100%|██████████| 134/134 [00:00<00:00, 22719.57it/s]
+[transformers] [1mModernBertModel LOAD REPORT[0m from: answerdotai/ModernBERT-base
+Key               | Status     |  | 
+------------------+------------+--+-
+head.norm.weight  | UNEXPECTED |  | 
+head.dense.weight | UNEXPECTED |  | 
+decoder.bias      | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+Epoch 1: Avg Loss: 0.8416
+Epoch 2: Avg Loss: 0.7060
+Epoch 3: Avg Loss: 0.5005
+Epoch 4: Avg Loss: 0.3372
+Epoch 5: Avg Loss: 0.2399
+Epoch 6: Avg Loss: 0.1798
+Epoch 7: Avg Loss: 0.1395
+Epoch 8: Avg Loss: 0.1113
+Epoch 9: Avg Loss: 0.0909
+Epoch 10: Avg Loss: 0.0752
+Epoch 11: Avg Loss: 0.0629
+Epoch 12: Avg Loss: 0.0535
+Epoch 13: Avg Loss: 0.0462
+Epoch 14: Avg Loss: 0.0406
+Epoch 15: Avg Loss: 0.0363
+Epoch 16: Avg Loss: 0.0329
+Correct: 58
+Total: 100
+Accuracy: 0.58

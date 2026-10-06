@@ -1,0 +1,98 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from src.config import JebConfig
+
+
+class Jeb(nn.Module):
+  def __init__(self, config: JebConfig):
+    super().__init__()
+
+    self.config = config
+
+    # Token embeddings
+    self.token_embeddings = nn.Embedding(
+        config.vocab_size,
+        config.hidden_size,
+    )
+
+    # Learned positional embeddings
+    self.position_embeddings = nn.Embedding(
+        config.max_seq_len,
+        config.hidden_size,
+    )
+
+    # Transformer
+    layer = nn.TransformerEncoderLayer(
+        d_model=config.hidden_size,
+        nhead=config.num_heads,
+        dim_feedforward=config.intermediate_size,
+        activation="gelu",
+        batch_first=True,
+    )
+
+    self.transformer = nn.TransformerEncoder(
+        layer,
+        num_layers=config.num_layers,
+        enable_nested_tensor=False,
+    )
+
+    # Bias for the tied MLM output projection.
+    self.mlm_bias = nn.Parameter(
+        torch.zeros(config.vocab_size)
+    )
+
+  def forward(
+      self,
+      input_ids,
+      attention_mask=None,
+      prediction_mask=None,
+  ):
+    batch_size, seq_len = input_ids.shape
+
+    # Positions: [0, 1, 2, ..., seq_len - 1]
+    positions = torch.arange(
+        seq_len,
+        device=input_ids.device,
+    )
+
+    positions = positions.unsqueeze(0).expand(
+        batch_size,
+        seq_len,
+    )
+
+    # Token + position embeddings
+    x = (
+        self.token_embeddings(input_ids)
+        + self.position_embeddings(positions)
+    )
+
+    padding_mask = None
+
+    if attention_mask is not None:
+      padding_mask = attention_mask == 0
+
+    # Transformer
+    x = self.transformer(
+        x,
+        src_key_padding_mask=padding_mask,
+    )
+
+    # MLM training only needs scores at positions selected for prediction.
+    # Avoid allocating [batch, seq_len, vocab_size] logits for every token.
+    if prediction_mask is not None:
+      x = x[prediction_mask]
+
+    # MLM output.
+    #
+    # IMPORTANT:
+    # The output projection uses the SAME weights
+    # as the token embedding matrix.
+    logits = F.linear(
+        x,
+        self.token_embeddings.weight,
+        self.mlm_bias,
+    )
+
+    return logits

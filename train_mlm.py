@@ -31,12 +31,12 @@ config = JebConfig(
 
 model = Jeb(config).to(device)
 
-token_budget = 50_000_000  # <-------
+token_budget = 500_000_000  # <-------
 loader = load_hf_dataset(
     "HuggingFaceFW/fineweb",
     tokenizer,
     max_length=config.max_seq_len,
-    batch_size=36, # <-------
+    batch_size=32, # <-------
     name="sample-10BT",
     max_tokens=token_budget,
     shuffle=False

@@ -38,6 +38,12 @@ class Jeb(nn.Module):
         enable_nested_tensor=False,
     )
 
+    self.mlm_head = nn.Sequential(
+        nn.Linear(config.hidden_size, config.hidden_size),
+        nn.GELU(),
+        nn.LayerNorm(config.hidden_size),
+    )
+
     # Bias for the tied MLM output projection.
     self.mlm_bias = nn.Parameter(
         torch.zeros(config.vocab_size)
@@ -83,6 +89,9 @@ class Jeb(nn.Module):
     # Avoid allocating [batch, seq_len, vocab_size] logits for every token.
     if prediction_mask is not None:
       x = x[prediction_mask]
+
+
+    x = self.mlm_head(x)
 
     # MLM output.
     #

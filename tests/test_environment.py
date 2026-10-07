@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 import datasets
 import torch
@@ -8,6 +9,7 @@ from src.config import JebConfig
 from src.dataset import JebStreamingDataset, collate_batch
 from src.jeb import Jeb
 from src.masking import mask_tokens
+from src.precision import cuda_autocast_dtype
 
 
 class FakeSource:
@@ -34,6 +36,15 @@ class FakeTokenizer:
 
 
 class EnvironmentTests(unittest.TestCase):
+    def test_training_precision_selection(self):
+        with patch("torch.cuda.is_bf16_supported", return_value=True):
+            self.assertEqual(cuda_autocast_dtype(torch.device("cuda")), torch.bfloat16)
+        with patch("torch.cuda.is_bf16_supported", return_value=False):
+            self.assertEqual(cuda_autocast_dtype(torch.device("cuda")), torch.float16)
+        with patch("torch.cuda.is_bf16_supported", side_effect=AssertionError):
+            self.assertIsNone(cuda_autocast_dtype(torch.device("mps")))
+            self.assertIsNone(cuda_autocast_dtype(torch.device("cpu")))
+
     def test_dependency_versions(self):
         self.assertEqual(torch.__version__.split("+")[0], "2.14.0")
         self.assertEqual(transformers.__version__, "5.17.0")

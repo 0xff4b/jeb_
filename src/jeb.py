@@ -23,6 +23,8 @@ class Jeb(nn.Module):
         config.hidden_size,
     )
 
+    self.embedding_norm = nn.LayerNorm(config.hidden_size)
+
     # Transformer
     layer = nn.TransformerEncoderLayer(
         d_model=config.hidden_size,
@@ -49,6 +51,23 @@ class Jeb(nn.Module):
         torch.zeros(config.vocab_size)
     )
 
+    self.apply(self._initialize_weights)
+
+  @staticmethod
+  def _initialize_weights(module):
+    if isinstance(module, (nn.Embedding, nn.Linear)):
+      nn.init.normal_(module.weight, mean=0.0, std=0.02)
+      if isinstance(module, nn.Linear) and module.bias is not None:
+        nn.init.zeros_(module.bias)
+    elif isinstance(module, nn.MultiheadAttention):
+      # Packed Q/K/V weights are parameters, not Linear submodules.
+      nn.init.normal_(module.in_proj_weight, mean=0.0, std=0.02)
+      if module.in_proj_bias is not None:
+        nn.init.zeros_(module.in_proj_bias)
+    elif isinstance(module, nn.LayerNorm):
+      nn.init.ones_(module.weight)
+      nn.init.zeros_(module.bias)
+
   def forward(
       self,
       input_ids,
@@ -73,6 +92,7 @@ class Jeb(nn.Module):
         self.token_embeddings(input_ids)
         + self.position_embeddings(positions)
     )
+    x = self.embedding_norm(x)
 
     padding_mask = None
 

@@ -55,6 +55,12 @@ Training logs wall-clock tokens/sec and mean seconds/batch for each 100-batch in
 
 `test_mlm.py` runs 20 fixed MLM probes grouped into semantic, context-sensitivity, and lexical/syntactic sections. Each prints the top 20 tokens, logits, and full-vocabulary softmax probabilities. Supplied expected answers are ranked as leading-space tokens (ties share a rank); multi-token answers are reported without a single-token rank. The script only reads the checkpoint and does not grade predictions.
 
+### Model initialization and checkpoint compatibility
+
+New Jeb models normalize the sum of token and position embeddings before the encoder. Embeddings, linear weights, and attention Q/K/V weights are independently initialized from a normal distribution with standard deviation 0.02; biases start at zero and LayerNorm scales at one. The MLM head and tied input/output embeddings are retained.
+
+This conditioning change requires a fresh training run. Older checkpoints lack `embedding_norm` parameters and cannot be loaded directly by the updated model; do not bypass this with `strict=False`, since normalization changes the forward computation. Preserve older checkpoints separately before training: `train_mlm.py` still writes `jeb_mlm.pt` at completion. Improved semantic predictions must be verified after retraining, not assumed from the initialization change.
+
 The older decision-head experiment can be run with:
 
 ```sh

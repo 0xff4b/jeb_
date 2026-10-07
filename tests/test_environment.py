@@ -80,6 +80,51 @@ class EnvironmentTests(unittest.TestCase):
         self.assertFalse(torch.equal(before, model.mlm_bias))
         self.assertEqual(model.token_embeddings.weight.dtype, torch.float32)
 
+    def test_model_initialization_and_embedding_normalization(self):
+        torch.manual_seed(42)
+        model = Jeb(JebConfig(
+            vocab_size=256, hidden_size=32, num_layers=2, num_heads=4,
+            intermediate_size=64, max_seq_len=32,
+        ))
+        for module in model.modules():
+            if isinstance(module, (torch.nn.Embedding, torch.nn.Linear)):
+                self.assertAlmostEqual(module.weight.std().item(), 0.02, delta=0.003)
+                if isinstance(module, torch.nn.Linear) and module.bias is not None:
+                    self.assertTrue(torch.equal(module.bias, torch.zeros_like(module.bias)))
+            elif isinstance(module, torch.nn.MultiheadAttention):
+                self.assertAlmostEqual(module.in_proj_weight.std().item(), 0.02, delta=0.003)
+                self.assertTrue(torch.equal(module.in_proj_bias, torch.zeros_like(module.in_proj_bias)))
+            elif isinstance(module, torch.nn.LayerNorm):
+                self.assertTrue(torch.equal(module.weight, torch.ones_like(module.weight)))
+                self.assertTrue(torch.equal(module.bias, torch.zeros_like(module.bias)))
+        first, second = model.transformer.layers
+        self.assertFalse(torch.equal(first.self_attn.in_proj_weight, second.self_attn.in_proj_weight))
+        self.assertFalse(torch.equal(first.linear1.weight, second.linear1.weight))
+        ids = torch.tensor([[1, 2, 3, 4]])
+        embeddings = model.token_embeddings(ids) + model.position_embeddings(torch.arange(4))
+        normalized = model.embedding_norm(embeddings)
+        self.assertTrue(torch.allclose(normalized.mean(-1), torch.zeros(1, 4), atol=1e-6))
+        self.assertTrue(torch.allclose(normalized.var(-1, unbiased=False), torch.ones(1, 4), atol=0.03))
+
+    def test_model_checkpoint_roundtrip_and_tied_projection(self):
+        config = JebConfig(
+            vocab_size=16, hidden_size=8, num_layers=1, num_heads=2,
+            intermediate_size=16, max_seq_len=8,
+        )
+        model = Jeb(config).eval()
+        restored = Jeb(config).eval()
+        restored.load_state_dict(model.state_dict())
+        ids = torch.tensor([[1, 3, 4, 2]])
+        mask = torch.tensor([[False, True, True, False]])
+        with torch.no_grad():
+            full = model(ids)
+            selected = model(ids, prediction_mask=mask)
+            self.assertTrue(torch.allclose(full[mask], selected, atol=1e-6))
+            self.assertTrue(torch.equal(full, restored(ids)))
+        with patch("src.jeb.F.linear", wraps=torch.nn.functional.linear) as linear:
+            model(ids, prediction_mask=mask)
+            self.assertIs(linear.call_args.args[1], model.token_embeddings.weight)
+
     def test_dependency_versions(self):
         self.assertEqual(torch.__version__.split("+")[0], "2.14.0")
         self.assertEqual(transformers.__version__, "5.17.0")

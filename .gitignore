@@ -1,4 +1,7 @@
+.venv/
 __pycache__/
+*.py[cod]
+*.pt
 data/
 checkpoints/
 head_tests/

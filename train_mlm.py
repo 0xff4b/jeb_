@@ -9,7 +9,7 @@ from src.config import JebConfig
 from src.dataset import load_hf_dataset
 from src.jeb import Jeb
 from src.masking import mask_tokens
-from src.precision import cuda_autocast_dtype
+from src.precision import autocast_dtype
 
 
 device = (
@@ -47,15 +47,15 @@ optimizer = torch.optim.AdamW(
     lr=1e-4,
 )
 
-amp_dtype = cuda_autocast_dtype(device)
-scaler = torch.amp.GradScaler("cuda", enabled=amp_dtype == torch.float16)
+amp_dtype = autocast_dtype(device)
+scaler = torch.amp.GradScaler(device.type, enabled=amp_dtype == torch.float16)
 print(f"training precision: {amp_dtype or torch.float32}")
 
 loss_fn = nn.CrossEntropyLoss()
 
 model.train()
 
-total_loss = 0.0
+total_loss = torch.zeros((), device=device)
 batches = 0
 tokens_seen = 0
 
@@ -71,18 +71,23 @@ interval_tokens = 0
 interval_batches = 0
 
 for batch in loader:
-  input_ids = batch["input_ids"].to(device)
+  optimizer.zero_grad(set_to_none=True)
+  # Mask on CPU for MPS to avoid tensor-dependent host synchronization.
+  masking_device = torch.device("cpu") if device.type == "mps" else device
+  input_ids = batch["input_ids"].to(masking_device)
+  special_tokens_mask = batch["special_tokens_mask"].to(masking_device)
   attention_mask = batch["attention_mask"].to(device)
-  special_tokens_mask = batch["special_tokens_mask"].to(device)
 
   masked_input_ids, labels = mask_tokens(
       input_ids,
       special_tokens_mask,
       tokenizer.mask_token_id,
   )
+  masked_input_ids = masked_input_ids.to(device)
+  labels = labels.to(device)
 
   prediction_mask = labels != -100
-  with (torch.autocast("cuda", dtype=amp_dtype) if amp_dtype is not None
+  with (torch.autocast(device.type, dtype=amp_dtype) if amp_dtype is not None
         else nullcontext()):
     logits = model(
         masked_input_ids,
@@ -95,12 +100,11 @@ for batch in loader:
         labels[prediction_mask],
     )
 
-  optimizer.zero_grad()
   scaler.scale(loss).backward()
   scaler.step(optimizer)
   scaler.update()
 
-  total_loss += loss.item()
+  total_loss += loss.detach()
   batches += 1
   tokens_seen += input_ids.numel()
   if batches % 100 == 0:
@@ -135,7 +139,7 @@ for batch in loader:
 
     print(
         f"{tokens_seen:,}/{token_budget:,} tokens: "
-        f"loss = {total_loss / batches:.4f}, "
+        f"loss = {total_loss.item() / batches:.4f}, "
         f"tokens/s = {tokens_per_second:,.0f}, "
         f"s/batch = {seconds_per_batch:.3f}, "
         f"elapsed = {now - training_start:.1f}s{memory}"
@@ -152,7 +156,7 @@ elif device.type == "mps":
   torch.mps.synchronize()
 elapsed = perf_counter() - training_start
 print(
-    f"Finished: {tokens_seen:,} tokens, average loss = {total_loss / batches:.4f}, "
+    f"Finished: {tokens_seen:,} tokens, average loss = {total_loss.item() / batches:.4f}, "
     f"elapsed = {elapsed:.1f}s, average tokens/s = {tokens_seen / elapsed:,.0f}, "
     f"average s/batch = {elapsed / batches:.3f}"
 )

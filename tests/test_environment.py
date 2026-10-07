@@ -9,7 +9,7 @@ from src.config import JebConfig
 from src.dataset import JebStreamingDataset, collate_batch
 from src.jeb import Jeb
 from src.masking import mask_tokens
-from src.precision import cuda_autocast_dtype
+from src.precision import autocast_dtype, cuda_autocast_dtype
 
 
 class FakeSource:
@@ -44,6 +44,41 @@ class EnvironmentTests(unittest.TestCase):
         with patch("torch.cuda.is_bf16_supported", side_effect=AssertionError):
             self.assertIsNone(cuda_autocast_dtype(torch.device("mps")))
             self.assertIsNone(cuda_autocast_dtype(torch.device("cpu")))
+
+    def test_mps_precision_selection(self):
+        for supported, expected in ((True, torch.bfloat16), (False, torch.float16)):
+            with patch("torch.backends.mps.is_macos_or_newer", return_value=supported) as check:
+                self.assertEqual(autocast_dtype(torch.device("mps")), expected)
+                check.assert_called_once_with(14, 0)
+        self.assertIsNone(autocast_dtype(torch.device("cpu")))
+
+    @unittest.skipUnless(torch.backends.mps.is_available(), "MPS hardware required")
+    def test_mps_mixed_precision_training_step(self):
+        device = torch.device("mps")
+        dtype = autocast_dtype(device)
+        model = Jeb(JebConfig(
+            vocab_size=16, hidden_size=8, num_layers=1, num_heads=2,
+            intermediate_size=16, max_seq_len=8,
+        )).to(device).train()
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+        scaler = torch.amp.GradScaler("mps", enabled=dtype == torch.float16)
+        ids = torch.tensor([[1, 3, 4, 5, 6, 7, 8, 2]])
+        special = (ids == 1) | (ids == 2)
+        masked, labels = mask_tokens(ids, special, 9, mask_probability=1.0)
+        masked, labels = masked.to(device), labels.to(device)
+        prediction_mask = labels != -100
+        before = model.mlm_bias.detach().clone()
+        optimizer.zero_grad(set_to_none=True)
+        with torch.autocast("mps", dtype=dtype):
+            logits = model(masked, torch.ones_like(masked), prediction_mask)
+            loss = torch.nn.functional.cross_entropy(logits.float(), labels[prediction_mask])
+        self.assertEqual(logits.dtype, dtype)
+        self.assertTrue(torch.isfinite(loss).item())
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
+        self.assertFalse(torch.equal(before, model.mlm_bias))
+        self.assertEqual(model.token_embeddings.weight.dtype, torch.float32)
 
     def test_dependency_versions(self):
         self.assertEqual(torch.__version__.split("+")[0], "2.14.0")

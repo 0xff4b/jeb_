@@ -49,7 +49,7 @@ uv run --locked python train_mlm.py
 uv run --locked python test_mlm.py
 ```
 
-Training streams FineWeb from Hugging Face and saves `jeb_mlm.pt` in the repository root. On CUDA it uses BF16 autocast when supported, otherwise FP16 autocast with gradient scaling; model weights and checkpoints remain FP32. On M1/MPS (and CPU) training stays FP32 for compatibility. The current token budget is 500 million tokens, so this is a long-running job. Inference requires that checkpoint. First-time tokenizer/model downloads and streamed training require internet access.
+Training streams FineWeb from Hugging Face and saves `jeb_mlm.pt` in the repository root. On CUDA it uses BF16 autocast when supported, otherwise FP16 autocast with gradient scaling; model weights and checkpoints remain FP32. On M1/MPS, training uses BF16 autocast on macOS 14+ or FP16 with MPS gradient scaling on older macOS versions. CPU training stays FP32. MPS masking runs on CPU to avoid its tensor-dependent GPU synchronization; gradients are cleared before the forward pass, and losses stay on-device until logging. Model weights and checkpoints remain FP32 on all devices. The current token budget is 500 million tokens, so this is a long-running job. Inference requires that checkpoint. First-time tokenizer/model downloads and streamed training require internet access.
 
 Training logs wall-clock tokens/sec and mean seconds/batch for each 100-batch interval, plus elapsed training time. These timings include streaming/tokenization, device transfers, and optimizer steps, with CUDA/MPS synchronization at reporting boundaries. The final summary reports overall averages; setup and checkpoint saving are excluded.
 

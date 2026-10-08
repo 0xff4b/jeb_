@@ -1,5 +1,10 @@
 from contextlib import nullcontext
+import os
 from time import perf_counter
+
+# Variable-sized MLM logits benefit from expandable CUDA allocator segments.
+if "PYTORCH_ALLOC_CONF" not in os.environ:
+  os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
 import torch
 import torch.nn as nn
@@ -105,6 +110,7 @@ for batch in loader:
   scaler.update()
 
   total_loss += loss.detach()
+  del logits, loss
   batches += 1
   tokens_seen += input_ids.numel()
   if batches % 100 == 0:
@@ -129,13 +135,16 @@ for batch in loader:
     elif device.type == "cuda":
       allocated = torch.cuda.memory_allocated() / 2**30
       reserved = torch.cuda.memory_reserved() / 2**30
+      peak = torch.cuda.max_memory_allocated(device) / 2**30
       total = torch.cuda.get_device_properties(device).total_memory / 2**30
 
       memory = (
           f", CUDA allocated = {allocated:.2f} GiB"
           f", reserved = {reserved:.2f} GiB"
           f" / {total:.2f} GiB"
+          f", peak allocated = {peak:.2f} GiB"
       )
+      torch.cuda.reset_peak_memory_stats(device)
 
     print(
         f"{tokens_seen:,}/{token_budget:,} tokens: "

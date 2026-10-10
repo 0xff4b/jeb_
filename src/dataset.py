@@ -136,7 +136,7 @@ def load_dataset(
     batch_size,
     shuffle=True,
 ):
-  with open(path, "r") as f:
+  with open(path, "r", encoding="utf-8") as f:
     texts = [
         line.strip()
         for line in f

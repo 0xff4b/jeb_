@@ -64,7 +64,7 @@ class EnvironmentTests(unittest.TestCase):
         scaler = torch.amp.GradScaler("mps", enabled=dtype == torch.float16)
         ids = torch.tensor([[1, 3, 4, 5, 6, 7, 8, 2]])
         special = (ids == 1) | (ids == 2)
-        masked, labels = mask_tokens(ids, special, 9, mask_probability=1.0)
+        masked, labels = mask_tokens(ids, special, 9, vocab_size=16, mask_probability=1.0)
         masked, labels = masked.to(device), labels.to(device)
         prediction_mask = labels != -100
         before = model.mlm_bias.detach().clone()
@@ -130,6 +130,29 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(transformers.__version__, "5.17.0")
         self.assertEqual(datasets.__version__, "5.0.1")
 
+    def test_mlm_corruption_branches_preserve_targets(self):
+        ids = torch.tensor([[1, 3, 4, 5, 6, 7, 8, 10, 2]])
+        original = ids.clone()
+        special = (ids == 1) | (ids == 2)
+        selected = torch.tensor([[0, 1, 1, 1, 1, 1, 1, 0, 0]], dtype=torch.float)
+        corruption = torch.tensor([[0.0, 0.0, 0.799, 0.8, 0.899, 0.9, 0.999, 0.0, 0.0]])
+        with patch("src.masking.torch.bernoulli", return_value=selected), \
+             patch("src.masking.torch.rand_like", return_value=corruption), \
+             patch("src.masking.torch.randint", return_value=torch.full_like(ids, 12)) as random:
+            masked, labels = mask_tokens(ids, special, 9, vocab_size=16)
+        self.assertTrue(torch.equal(masked, torch.tensor([[1, 9, 9, 12, 12, 7, 8, 10, 2]])))
+        self.assertTrue(torch.equal(labels, torch.tensor([[-100, 3, 4, 5, 6, 7, 8, -100, -100]])))
+        self.assertTrue(torch.equal(ids, original))
+        random.assert_called_once_with(16, ids.shape, dtype=ids.dtype, device=ids.device)
+
+    def test_mlm_fallback_never_selects_special_tokens(self):
+        ids = torch.tensor([[1, 3, 2], [1, 2, 2]])
+        special = (ids == 1) | (ids == 2)
+        masked, labels = mask_tokens(ids, special, 9, vocab_size=16, mask_probability=0.0)
+        self.assertTrue(torch.equal(labels, torch.tensor([[-100, 3, -100], [-100, -100, -100]])))
+        self.assertTrue(torch.equal(masked[special], ids[special]))
+        self.assertTrue(((masked >= 0) & (masked < 16)).all().item())
+
     def test_streaming_mlm_training_step(self):
         tokenizer = FakeTokenizer()
         dataset = JebStreamingDataset(
@@ -141,7 +164,7 @@ class EnvironmentTests(unittest.TestCase):
         batch = collate_batch(chunks, pad_token_id=0)
         masked_ids, labels = mask_tokens(
             batch["input_ids"], batch["special_tokens_mask"],
-            mask_token_id=9, mask_probability=1.0,
+            mask_token_id=9, vocab_size=16, mask_probability=1.0,
         )
         prediction_mask = labels != -100
         self.assertEqual(prediction_mask.sum().item(), 6)

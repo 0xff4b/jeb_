@@ -10,6 +10,7 @@ import torch
 import torch.nn as nn
 from transformers import AutoTokenizer
 
+from src.batch_calibration import calibrate_batch_size
 from src.config import JebConfig
 from src.dataset import load_hf_dataset
 from src.jeb import Jeb
@@ -37,15 +38,6 @@ config = JebConfig(
 model = Jeb(config).to(device)
 
 token_budget = 500_000_000  # <-------
-loader = load_hf_dataset(
-    "HuggingFaceFW/fineweb",
-    tokenizer,
-    max_length=config.max_seq_len,
-    batch_size=32, # <-------
-    name="sample-10BT",
-    max_tokens=token_budget,
-    shuffle=False
-)
 
 optimizer = torch.optim.AdamW(
     model.parameters(),
@@ -55,6 +47,25 @@ optimizer = torch.optim.AdamW(
 amp_dtype = autocast_dtype(device)
 scaler = torch.amp.GradScaler(device.type, enabled=amp_dtype == torch.float16)
 print(f"training precision: {amp_dtype or torch.float32}")
+
+batch_size = calibrate_batch_size(
+    model,
+    optimizer,
+    device,
+    seq_len=config.max_seq_len,
+    vocab_size=len(tokenizer),
+    mask_token_id=tokenizer.mask_token_id,
+    amp_dtype=amp_dtype,
+)
+loader = load_hf_dataset(
+    "HuggingFaceFW/fineweb",
+    tokenizer,
+    max_length=config.max_seq_len,
+    batch_size=batch_size,
+    name="sample-10BT",
+    max_tokens=token_budget,
+    shuffle=True,
+)
 
 loss_fn = nn.CrossEntropyLoss()
 
@@ -87,6 +98,7 @@ for batch in loader:
       input_ids,
       special_tokens_mask,
       tokenizer.mask_token_id,
+      vocab_size=len(tokenizer),
   )
   masked_input_ids = masked_input_ids.to(device)
   labels = labels.to(device)

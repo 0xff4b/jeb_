@@ -5,8 +5,10 @@ def mask_tokens(
     input_ids,
     special_tokens_mask,
     mask_token_id,
+    vocab_size,
     mask_probability=0.15,
 ):
+  """Select MLM targets, then mask 80%, randomize 10%, and retain 10%."""
   labels = input_ids.clone()
 
   # Probability of masking each token.
@@ -29,7 +31,7 @@ def mask_tokens(
 
   # Make sure every sequence has at least
   # one maskable token selected.
-  no_masks = ~masked.any(dim=1)
+  no_masks = ~masked.any(dim=1) & (~special_tokens_mask).any(dim=1)
 
   if no_masks.any():
     valid = ~special_tokens_mask[no_masks]
@@ -52,9 +54,18 @@ def mask_tokens(
   # Only masked positions contribute to MLM loss.
   labels[~masked] = -100
 
-  # Replace selected tokens with [MASK].
+  # All selected positions remain prediction targets, including unchanged ones.
   masked_input_ids = input_ids.clone()
-
-  masked_input_ids[masked] = mask_token_id
+  corruption = torch.rand_like(probabilities)
+  replace_with_mask = masked & (corruption < 0.8)
+  replace_with_random = masked & (corruption >= 0.8) & (corruption < 0.9)
+  random_tokens = torch.randint(
+      vocab_size,
+      input_ids.shape,
+      dtype=input_ids.dtype,
+      device=input_ids.device,
+  )
+  masked_input_ids[replace_with_mask] = mask_token_id
+  masked_input_ids[replace_with_random] = random_tokens[replace_with_random]
 
   return masked_input_ids, labels

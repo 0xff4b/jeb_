@@ -1,6 +1,29 @@
+import argparse
 from contextlib import nullcontext
 import os
 from time import perf_counter
+
+
+def positive_int(value):
+  try:
+    number = int(value)
+  except ValueError:
+    raise argparse.ArgumentTypeError("must be a positive integer") from None
+  if number <= 0:
+    raise argparse.ArgumentTypeError("must be a positive integer")
+  return number
+
+
+parser = argparse.ArgumentParser(description="Train the Jeb masked language model.")
+parser.add_argument(
+    "--token-budget", type=positive_int, default=500_000_000,
+    help="training token budget (default: 500000000)",
+)
+parser.add_argument(
+    "--batch-size", type=positive_int, default=32,
+    help="sequences per batch (default: 32)",
+)
+args = parser.parse_args()
 
 # Variable-sized MLM logits benefit from expandable CUDA allocator segments.
 if "PYTORCH_ALLOC_CONF" not in os.environ:
@@ -10,7 +33,6 @@ import torch
 import torch.nn as nn
 from transformers import AutoTokenizer
 
-from src.batch_calibration import calibrate_batch_size
 from src.config import JebConfig
 from src.dataset import load_hf_dataset
 from src.jeb import Jeb
@@ -37,7 +59,8 @@ config = JebConfig(
 
 model = Jeb(config).to(device)
 
-token_budget = 500_000_000  # <-------
+token_budget = args.token_budget
+batch_size = args.batch_size
 
 optimizer = torch.optim.AdamW(
     model.parameters(),
@@ -48,15 +71,6 @@ amp_dtype = autocast_dtype(device)
 scaler = torch.amp.GradScaler(device.type, enabled=amp_dtype == torch.float16)
 print(f"training precision: {amp_dtype or torch.float32}")
 
-batch_size = calibrate_batch_size(
-    model,
-    optimizer,
-    device,
-    seq_len=config.max_seq_len,
-    vocab_size=len(tokenizer),
-    mask_token_id=tokenizer.mask_token_id,
-    amp_dtype=amp_dtype,
-)
 loader = load_hf_dataset(
     "HuggingFaceFW/fineweb",
     tokenizer,

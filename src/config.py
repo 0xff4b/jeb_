@@ -2,10 +2,10 @@ class JebConfig:
   def __init__(
       self,
       vocab_size,
-      hidden_size=256,
+      hidden_size=416,
       num_layers=8,
       num_heads=4,
-      intermediate_size=512,
+      intermediate_size=832,
       max_seq_len=512,
   ):
     self.vocab_size = vocab_size

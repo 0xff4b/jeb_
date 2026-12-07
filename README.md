@@ -1,6 +1,48 @@
 # Jeb
 
-Experimental masked language model and decision head training, managed with [uv](https://docs.astral.sh/uv/).
+**WE TINY AF™**
+
+Jeb is an experimental language model and decision model, built from scratch with a focus on useful intelligence under extreme resource constraints.
+
+## Mission
+
+Build a small, self-contained model that can evaluate decisions rather than merely generate text.
+
+Jeb's intended interface is:
+
+`state + question + candidate option → score`
+
+Given a state, a question, and an arbitrary candidate option, Jeb should assign that option a score reflecting how suitable it is. At inference time, callers can provide any number of candidates. Jeb scores them independently, and the caller selects the highest-scoring option or normalizes the scores into a probability distribution.
+
+The goal is a compact decision-making model that can run locally, without depending on a remote API or a large language model at inference time.
+
+### Long-term goals
+
+- **Small:** Target roughly 200M parameters, with the possibility of staying smaller if experiments show that less is sufficient.
+- **Memory-efficient:** Explore ternary weights (`-1`, `0`, `+1`), targeting a deployed footprint below 100 MB.
+- **Generalizable:** Learn useful relationships and evaluate novel candidate options rather than memorize a fixed set of classes.
+- **Self-contained:** Develop a native architecture and training pipeline rather than relying permanently on a large pretrained encoder.
+- **Purpose-built:** Optimize for decision quality, not leaderboard performance on general-purpose language modeling.
+- **Experimental:** Validate each architectural or training change against reproducible measurements.
+
+These are goals, not claims about the current implementation. Jeb currently uses a small Transformer encoder trained with masked language modeling. Ternary weights, the final decision-scoring architecture, and the target deployment footprint remain future work.
+
+### Design principles
+
+1. **Measure before scaling.** More parameters and training tokens are useful only when they improve the capabilities we care about.
+2. **Prefer controlled experiments.** Change one major variable at a time and compare against a fixed baseline.
+3. **Separate language modeling from decision quality.** Lower masked-language-model loss does not automatically imply better decisions.
+4. **Evaluate generalization.** Use held-out data and varied probes, including paraphrases, distractors, negation, and context-dependent choices.
+5. **Keep the deployment budget in mind.** Architecture and training decisions should ultimately support a small, efficient inference model.
+6. **Understand before optimizing.** Prefer experiments that explain why a change helps over unexplained gains from scaling.
+
+### Current status
+
+Jeb uses masked language modeling (MLM) to train a native Transformer encoder from scratch on the FineWeb `sample-10BT` dataset. The default architecture has about 32.0M trainable parameters excluding the shared token embedding/output weights and output bias, or 67.5M total with the 50,368-token ModernBERT vocabulary.
+
+The project has explored different masking strategies and evaluated checkpoints using held-out MLM validation and fixed prediction probes. These experiments are intended to establish a baseline and identify the limitations of the current architecture and objective.
+
+The current model is a research starting point, not yet the final decision model.
 
 ## Setup
 
@@ -49,7 +91,11 @@ uv run --locked python train_mlm.py
 uv run --locked python test_mlm.py
 ```
 
-Training streams FineWeb from Hugging Face and saves `jeb_mlm.pt` in the repository root. On CUDA it uses BF16 autocast when supported, otherwise FP16 autocast with gradient scaling; model weights and checkpoints remain FP32. On M1/MPS, training uses BF16 autocast on macOS 14+ or FP16 with MPS gradient scaling on older macOS versions. CPU training stays FP32. MPS masking runs on CPU to avoid its tensor-dependent GPU synchronization; gradients are cleared before the forward pass, and losses stay on-device until logging. Model weights and checkpoints remain FP32 on all devices. The current token budget is 500 million tokens, so this is a long-running job. Inference requires that checkpoint. First-time tokenizer/model downloads and streamed training require internet access.
+Training streams FineWeb from Hugging Face and saves `jeb_mlm.pt` in the repository root. On CUDA it uses BF16 autocast when supported, otherwise FP16 autocast with gradient scaling; model weights and checkpoints remain FP32. On M1/MPS, training uses BF16 autocast on macOS 14+ or FP16 with MPS gradient scaling on older macOS versions. CPU training stays FP32.
+
+MPS masking runs on CPU to avoid its tensor-dependent GPU synchronization; gradients are cleared before the forward pass, and losses stay on-device until logging. Model weights and checkpoints remain FP32 on all devices.
+
+The current default token budget is 500 million tokens, so this is a long-running job. Inference requires that checkpoint. First-time tokenizer/model downloads and streamed training require internet access.
 
 Configure training with `--token-budget` (default: `500000000`, 500 million tokens) and `--batch-size` (default: `32` sequences per batch). Both accept positive integers. Batch size is manually configured on all devices; there is no automatic calibration or OOM recovery. Reduce it if training runs out of memory.
 
@@ -57,13 +103,15 @@ Configure training with `--token-budget` (default: `500000000`, 500 million toke
 uv run --locked python train_mlm.py --token-budget 100000000 --batch-size 16
 ```
 
-CUDA training defaults to expandable allocator segments to reduce fragmentation from variable-sized masked-token logits. Existing `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` settings are respected; restart training for allocator settings to take effect. Batch logits and loss references are released after backward and loss accumulation, before the next forward pass. CUDA logs include peak live tensor memory since the previous report (the first report includes setup); reserved memory includes cached blocks and is not the same as live tensor memory.
+CUDA training defaults to expandable allocator segments to reduce fragmentation from variable-sized masked-token logits. Existing `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` settings are respected; restart training for allocator settings to take effect. Batch logits and loss references are released after backward and loss accumulation, before the next forward pass.
+
+CUDA logs include peak live tensor memory since the previous report (the first report includes setup); reserved memory includes cached blocks and is not the same as live tensor memory.
 
 Training logs wall-clock tokens/sec and mean seconds/batch for each 100-batch interval, plus elapsed training time. These timings include streaming/tokenization, device transfers, and optimizer steps, with CUDA/MPS synchronization at reporting boundaries. The final summary reports overall averages; setup and checkpoint saving are excluded.
 
 `test_mlm.py` runs 20 fixed MLM probes grouped into semantic, context-sensitivity, and lexical/syntactic sections. Each prints the top 20 tokens, logits, and full-vocabulary softmax probabilities. Supplied expected answers are ranked as leading-space tokens (ties share a rank); multi-token answers are reported without a single-token rank. The script only reads the checkpoint and does not grade predictions.
 
-### Held-out MLM validation
+## Held-out MLM validation
 
 Evaluate the saved checkpoint against a separate UTF-8 text file (one document per line):
 
@@ -79,15 +127,25 @@ uv run --locked python validate_mlm.py --dataset Salesforce/wikitext --dataset-n
 
 The default is at most 100 batches of 8 sequences, seed 42, FP32 inference, and automatic CUDA/MPS/CPU selection. Options include `--checkpoint`, `--batch-size`, `--max-batches`, `--seed`, and `--device`. Checkpoints must match the current default `JebConfig` and tokenizer; `--tokenizer` must identify the tokenizer used during training.
 
-Validation uses 15% target selection with the same 80/10/10 corruption as training and repeatable CPU masking. It reports cross-entropy averaged over prediction targets (not batches), top-1 accuracy over all selected targets, and accuracy restricted to inputs actually replaced by `[MASK]`. The last metric avoids the easy unchanged targets included in overall accuracy. The minimum-one-target fallback is retained for sequences containing maskable text. Repeatability assumes identical data, order, batch size, and software/hardware; it is not a cross-device bitwise guarantee.
+Validation uses 15% target selection with the same 80/10/10 corruption as training and repeatable CPU masking. It reports cross-entropy averaged over prediction targets (not batches), top-1 accuracy over all selected targets, and accuracy restricted to inputs actually replaced by `[MASK]`. The last metric avoids the easy unchanged targets included in overall accuracy. The minimum-one-target fallback is retained for sequences containing maskable text.
 
-Validation data must be excluded from training; the script cannot detect overlap. FineWeb training currently reserves no validation partition. A separate dataset such as WikiText measures out-of-domain performance, not a FineWeb holdout. Local lines are truncated to the model's 512-token limit, whereas streamed Hugging Face documents are packed into full-length sequences and an incomplete final chunk is discarded. Local text is loaded/tokenized in memory, so use a modest file or the streaming dataset option for large evaluations. The reported loss is an MLM reconstruction metric, not autoregressive perplexity.
+Repeatability assumes identical data, order, batch size, and software/hardware; it is not a cross-device bitwise guarantee.
 
-### Model initialization and checkpoint compatibility
+Validation data must be excluded from training; the script cannot detect overlap. FineWeb training currently reserves no validation partition. A separate dataset such as WikiText measures out-of-domain performance, not a FineWeb holdout.
+
+Local lines are truncated to the model's 512-token limit, whereas streamed Hugging Face documents are packed into full-length sequences and an incomplete final chunk is discarded. Local text is loaded/tokenized in memory, so use a modest file or the streaming dataset option for large evaluations.
+
+The reported loss is an MLM reconstruction metric, not autoregressive perplexity.
+
+## Model initialization and checkpoint compatibility
 
 New Jeb models normalize the sum of token and position embeddings before the encoder. Embeddings, linear weights, and attention Q/K/V weights are independently initialized from a normal distribution with standard deviation 0.02; biases start at zero and LayerNorm scales at one. The MLM head and tied input/output embeddings are retained.
 
-This conditioning change requires a fresh training run. Older checkpoints lack `embedding_norm` parameters and cannot be loaded directly by the updated model; do not bypass this with `strict=False`, since normalization changes the forward computation. Preserve older checkpoints separately before training: `train_mlm.py` still writes `jeb_mlm.pt` at completion. Improved semantic predictions must be verified after retraining, not assumed from the initialization change.
+This conditioning change requires a fresh training run. Older checkpoints lack `embedding_norm` parameters and cannot be loaded directly by the updated model; do not bypass this with `strict=False`, since normalization changes the forward computation.
+
+The wider default architecture also changes parameter shapes, so checkpoints from the previous 416-wide model cannot load with the new defaults. Preserve older checkpoints separately before training: `train_mlm.py` still writes `jeb_mlm.pt` at completion. Improved semantic predictions must be verified after retraining.
+
+## Previous decision-head experiments
 
 The older decision-head experiment can be run with:
 
@@ -97,5 +155,17 @@ uv run --locked python -m experimentation.stuff.store_bert
 ```
 
 Those experiments require the local files under `data/`. Data and newly generated checkpoints are ignored by Git and must be copied separately to another PC. The already tracked checkpoint under `checkpoints/` remains tracked; `test_mlm.py` expects `jeb_mlm.pt`, not that archived checkpoint.
+
+## Development direction
+
+The intended progression is:
+
+1. Establish reproducible language-modeling and decision-evaluation baselines.
+2. Investigate masking strategies, data quality, and model capacity through controlled experiments.
+3. Develop and evaluate a candidate-scoring objective aligned with Jeb's mission.
+4. Explore more efficient architectures and ternary-weight training or quantization.
+5. Measure the actual inference footprint and decision quality before increasing model size.
+
+Do not assume that a lower MLM loss, a larger model, or more training tokens automatically improves decision-making. The objective is to find the smallest model and training recipe that deliver useful, generalizable decisions.
 
 To update a dependency intentionally, use `uv add` and commit the resulting manifest and lockfile changes.

@@ -80,6 +80,14 @@ class EnvironmentTests(unittest.TestCase):
         self.assertFalse(torch.equal(before, model.mlm_bias))
         self.assertEqual(model.token_embeddings.weight.dtype, torch.float32)
 
+    def test_default_model_parameter_budget_excludes_vocabulary(self):
+        for vocab_size in (256, 50_368):
+            with self.subTest(vocab_size=vocab_size), torch.device("meta"):
+                model = Jeb(JebConfig(vocab_size=vocab_size))
+                trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+                vocabulary = model.token_embeddings.weight.numel() + model.mlm_bias.numel()
+                self.assertAlmostEqual(trainable - vocabulary, 32_000_000, delta=50_000)
+
     def test_model_initialization_and_embedding_normalization(self):
         torch.manual_seed(42)
         model = Jeb(JebConfig(

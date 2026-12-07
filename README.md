@@ -151,6 +151,30 @@ This conditioning change requires a fresh training run. Older checkpoints lack `
 
 The v2 encoder (Pre-RMSNorm, RoPE, SwiGLU, factorized 256-dim tied embeddings) replaces the earlier `nn.TransformerEncoder` architecture, so older checkpoints cannot load with the new defaults. Preserve older checkpoints separately before training: `train_mlm.py` still writes `jeb_mlm.pt` at completion. Improved semantic predictions must be verified after retraining.
 
+## Decision-scoring fine-tuning
+
+Jeb can be fine-tuned end-to-end as a `state + question + candidate -> score` cross-encoder on top of a pretrained v2 MLM checkpoint using `src/decision.py`, `src/decision_data.py`, `train_decision.py`, and `eval_decision.py`.
+
+Supported Hugging Face datasets: `commonsense_qa`, `arc_easy`, `arc_challenge`, `openbookqa`, `sciq`, `hellaswag`, `race`, `winogrande`, and `boolq` (or local JSONL files via `--train-jsonl` / `--val-jsonl`). Key training flags include `--datasets`, `--val-datasets`, `--pooling (mean|marker)`, `--max-seq-len`, `--grad-accum`, `--label-smoothing`, `--dropout`, `--freeze-encoder`, and `--resume-decision`.
+
+```sh
+uv run --locked python train_decision.py --mlm-checkpoint checkpoints/runpod-v2-5b-20261207/jeb_mlm_5000000000.pt
+uv run --locked python eval_decision.py --checkpoint jeb_decision.pt
+```
+
+Score ad-hoc candidates directly:
+
+```sh
+uv run --locked python eval_decision.py --checkpoint jeb_decision.pt --state "It is raining." --question "What should you bring?" --option "An umbrella" --option "Sunglasses"
+```
+
+### Current v2 baselines (reference)
+
+- **v2 5B MLM encoder** (32.0M body / 45.0M total, 172 MB FP32): WikiText-2 validation MLM loss `2.4740`, all-target accuracy `56.22%`, `[MASK]`-only accuracy `51.82%`.
+- **Decision fine-tuning baseline** (`jeb_decision.pt`, 4 epochs on `commonsense_qa` + `arc_easy` + `arc_challenge` + `openbookqa`, `mean` pooling): `36.80%` overall validation accuracy (MRR `0.5989`; OpenBookQA `52.00%`, ARC-Challenge `36.45%`, CommonsenseQA `32.68%`, ARC-Easy `32.46%`).
+
+Note: `.pt` checkpoints are gitignored and must be copied separately when moving between machines.
+
 ## Previous decision-head experiments
 
 The older decision-head experiment can be run with:

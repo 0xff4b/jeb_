@@ -38,7 +38,7 @@ These are goals, not claims about the current implementation. Jeb currently uses
 
 ### Current status
 
-Jeb uses masked language modeling (MLM) to train a native Transformer encoder from scratch on the FineWeb `sample-10BT` dataset. The default architecture has about 32.0M trainable parameters excluding the shared token embedding/output weights and output bias, or 67.5M total with the 50,368-token ModernBERT vocabulary.
+Jeb uses masked language modeling (MLM) to train a native Pre-RMSNorm + RoPE + SwiGLU Transformer encoder from scratch on the FineWeb `sample-10BT` dataset. The default architecture (`hidden_size=512`, `num_layers=10`, `num_heads=8`, `intermediate_size=1384`, factorized `embed_dim=256`) has about 32.0M trainable parameters excluding the shared token embedding/output weights and output bias, or 45.0M total with the 50,368-token ModernBERT vocabulary.
 
 The project has explored different masking strategies and evaluated checkpoints using held-out MLM validation and fixed prediction probes. These experiments are intended to establish a baseline and identify the limitations of the current architecture and objective.
 
@@ -103,6 +103,12 @@ Configure training with `--token-budget` (default: `500000000`, 500 million toke
 uv run --locked python train_mlm.py --token-budget 100000000 --batch-size 16
 ```
 
+Use repeatable `--checkpoint-at TOKENS` options to save weight snapshots during a single run. Each `jeb_mlm_<TOKENS>.pt` is written after the first batch to reach the milestone, or at the final full-sequence token count if the stream rounds the budget down. Snapshots contain model weights only, not optimizer state. The final weights are still saved to `jeb_mlm.pt`.
+
+```sh
+uv run --locked python train_mlm.py --token-budget 5000000000 --checkpoint-at 500000000 --checkpoint-at 1000000000 --checkpoint-at 5000000000
+```
+
 CUDA training defaults to expandable allocator segments to reduce fragmentation from variable-sized masked-token logits. Existing `PYTORCH_ALLOC_CONF` or `PYTORCH_CUDA_ALLOC_CONF` settings are respected; restart training for allocator settings to take effect. Batch logits and loss references are released after backward and loss accumulation, before the next forward pass.
 
 CUDA logs include peak live tensor memory since the previous report (the first report includes setup); reserved memory includes cached blocks and is not the same as live tensor memory.
@@ -143,7 +149,7 @@ New Jeb models normalize the sum of token and position embeddings before the enc
 
 This conditioning change requires a fresh training run. Older checkpoints lack `embedding_norm` parameters and cannot be loaded directly by the updated model; do not bypass this with `strict=False`, since normalization changes the forward computation.
 
-The wider default architecture also changes parameter shapes, so checkpoints from the previous 416-wide model cannot load with the new defaults. Preserve older checkpoints separately before training: `train_mlm.py` still writes `jeb_mlm.pt` at completion. Improved semantic predictions must be verified after retraining.
+The v2 encoder (Pre-RMSNorm, RoPE, SwiGLU, factorized 256-dim tied embeddings) replaces the earlier `nn.TransformerEncoder` architecture, so older checkpoints cannot load with the new defaults. Preserve older checkpoints separately before training: `train_mlm.py` still writes `jeb_mlm.pt` at completion. Improved semantic predictions must be verified after retraining.
 
 ## Previous decision-head experiments
 

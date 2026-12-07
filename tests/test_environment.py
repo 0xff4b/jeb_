@@ -92,27 +92,39 @@ class EnvironmentTests(unittest.TestCase):
         torch.manual_seed(42)
         model = Jeb(JebConfig(
             vocab_size=256, hidden_size=32, num_layers=2, num_heads=4,
-            intermediate_size=64, max_seq_len=32,
+            intermediate_size=64, max_seq_len=32, embed_dim=16,
         ))
         for module in model.modules():
             if isinstance(module, (torch.nn.Embedding, torch.nn.Linear)):
-                self.assertAlmostEqual(module.weight.std().item(), 0.02, delta=0.003)
+                self.assertAlmostEqual(module.weight.std().item(), 0.02, delta=0.005)
                 if isinstance(module, torch.nn.Linear) and module.bias is not None:
                     self.assertTrue(torch.equal(module.bias, torch.zeros_like(module.bias)))
-            elif isinstance(module, torch.nn.MultiheadAttention):
-                self.assertAlmostEqual(module.in_proj_weight.std().item(), 0.02, delta=0.003)
-                self.assertTrue(torch.equal(module.in_proj_bias, torch.zeros_like(module.in_proj_bias)))
-            elif isinstance(module, torch.nn.LayerNorm):
+            elif isinstance(module, (torch.nn.LayerNorm, torch.nn.RMSNorm)):
                 self.assertTrue(torch.equal(module.weight, torch.ones_like(module.weight)))
-                self.assertTrue(torch.equal(module.bias, torch.zeros_like(module.bias)))
-        first, second = model.transformer.layers
-        self.assertFalse(torch.equal(first.self_attn.in_proj_weight, second.self_attn.in_proj_weight))
-        self.assertFalse(torch.equal(first.linear1.weight, second.linear1.weight))
+                if hasattr(module, "bias") and module.bias is not None:
+                    self.assertTrue(torch.equal(module.bias, torch.zeros_like(module.bias)))
+        first, second = model.layers
+        self.assertFalse(torch.equal(first.qkv.weight, second.qkv.weight))
+        self.assertFalse(torch.equal(first.gate_up.weight, second.gate_up.weight))
         ids = torch.tensor([[1, 2, 3, 4]])
-        embeddings = model.token_embeddings(ids) + model.position_embeddings(torch.arange(4))
+        embeddings = model.embed_proj(model.token_embeddings(ids))
         normalized = model.embedding_norm(embeddings)
-        self.assertTrue(torch.allclose(normalized.mean(-1), torch.zeros(1, 4), atol=1e-6))
-        self.assertTrue(torch.allclose(normalized.var(-1, unbiased=False), torch.ones(1, 4), atol=0.03))
+        rms = normalized.pow(2).mean(-1).sqrt()
+        self.assertTrue(torch.allclose(rms, torch.ones(1, 4), atol=5e-2))
+
+    def test_padding_tokens_are_masked_in_attention(self):
+        torch.manual_seed(0)
+        model = Jeb(JebConfig(
+            vocab_size=32, hidden_size=16, num_layers=2, num_heads=4,
+            intermediate_size=32, max_seq_len=16, embed_dim=8,
+        )).eval()
+        ids_a = torch.tensor([[1, 5, 6, 7, 0, 0]])
+        ids_b = torch.tensor([[1, 5, 6, 7, 19, 23]])
+        attn = torch.tensor([[1, 1, 1, 1, 0, 0]])
+        with torch.no_grad():
+            out_a = model.encode(ids_a, attn)[:, :4]
+            out_b = model.encode(ids_b, attn)[:, :4]
+        self.assertTrue(torch.allclose(out_a, out_b, atol=1e-5))
 
     def test_model_checkpoint_roundtrip_and_tied_projection(self):
         config = JebConfig(

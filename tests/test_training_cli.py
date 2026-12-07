@@ -30,11 +30,24 @@ class TrainingCliTests(unittest.TestCase):
         args = self.parse_args([])
         self.assertEqual(args.token_budget, 500_000_000)
         self.assertEqual(args.batch_size, 32)
+        self.assertEqual(args.lr, 8e-4)
+        self.assertEqual(args.weight_decay, 0.05)
+        self.assertEqual(args.warmup_ratio, 0.03)
+        self.assertEqual(args.mask_prob, 0.30)
+        self.assertEqual(args.grad_clip, 1.0)
+        self.assertEqual(args.checkpoint_at, [])
 
     def test_overrides(self):
-        args = self.parse_args(["--token-budget", "100000000", "--batch-size", "16"])
+        args = self.parse_args([
+            "--token-budget", "100000000", "--batch-size", "16",
+            "--lr", "5e-4", "--mask-prob", "0.15",
+            "--checkpoint-at", "50000000", "--checkpoint-at", "100000000",
+        ])
         self.assertEqual(args.token_budget, 100_000_000)
         self.assertEqual(args.batch_size, 16)
+        self.assertEqual(args.lr, 5e-4)
+        self.assertEqual(args.mask_prob, 0.15)
+        self.assertEqual(args.checkpoint_at, [50_000_000, 100_000_000])
 
     def test_help_without_training_setup(self):
         result = subprocess.run(

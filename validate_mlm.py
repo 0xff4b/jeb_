@@ -11,6 +11,7 @@ from src.config import JebConfig
 from src.dataset import load_dataset, load_hf_dataset
 from src.jeb import Jeb
 from src.masking import mask_tokens
+from src.utils import configure_torch_backends, resolve_device
 
 
 def evaluate(model, loader, mask_token_id, vocab_size, device,
@@ -101,10 +102,8 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
-    device = torch.device(args.device if args.device != "auto" else (
-        "cuda" if torch.cuda.is_available() else
-        "mps" if torch.backends.mps.is_available() else "cpu"
-    ))
+    device = resolve_device(args.device)
+    configure_torch_backends(device)
     tokenizer = AutoTokenizer.from_pretrained(args.tokenizer)
     config = JebConfig(vocab_size=len(tokenizer))
     model = Jeb(config)

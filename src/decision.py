@@ -5,6 +5,21 @@ from src.config import JebConfig
 from src.jeb import Jeb
 
 
+class AttentionPool(nn.Module):
+  """Learned attention pooling over non-padding token representations."""
+
+  def __init__(self, hidden_size: int):
+    super().__init__()
+    self.score = nn.Linear(hidden_size, 1, bias=False)
+
+  def forward(self, hidden: torch.Tensor, attention_mask: torch.Tensor | None) -> torch.Tensor:
+    logits = self.score(hidden).squeeze(-1)
+    if attention_mask is not None:
+      logits = logits.masked_fill(~attention_mask.bool(), float("-inf"))
+    weights = torch.softmax(logits.float(), dim=-1).to(hidden.dtype)
+    return torch.bmm(weights.unsqueeze(1), hidden).squeeze(1)
+
+
 class JebDecisionModel(nn.Module):
   """Cross-encoder decision model: (state + question + candidate) -> scalar score."""
 
@@ -12,11 +27,11 @@ class JebDecisionModel(nn.Module):
       self,
       config: JebConfig,
       head_hidden: int = 256,
-      pooling: str = "mean",
+      pooling: str = "attn",
       marker_token_id: int | None = None,
   ):
     super().__init__()
-    if pooling not in ("mean", "marker"):
+    if pooling not in ("mean", "marker", "attn"):
       raise ValueError(f"Unsupported pooling mode: {pooling!r}")
     if pooling == "marker" and marker_token_id is None:
       raise ValueError("marker_token_id is required when pooling='marker'")
@@ -27,6 +42,7 @@ class JebDecisionModel(nn.Module):
     self.marker_token_id = marker_token_id
 
     self.encoder = Jeb(config)
+    self.attn_pool = AttentionPool(config.hidden_size) if pooling == "attn" else None
     self.decision_head = nn.Sequential(
         nn.RMSNorm(config.hidden_size),
         nn.Linear(config.hidden_size, head_hidden),
@@ -34,6 +50,8 @@ class JebDecisionModel(nn.Module):
         nn.Dropout(config.dropout),
         nn.Linear(head_hidden, 1),
     )
+    if self.attn_pool is not None:
+      self.attn_pool.apply(Jeb._initialize_weights)
     self.decision_head.apply(Jeb._initialize_weights)
 
   def load_mlm_backbone(self, state_dict: dict[str, torch.Tensor]):
@@ -55,6 +73,8 @@ class JebDecisionModel(nn.Module):
       raise RuntimeError("MLM checkpoint did not contain expected Jeb encoder weights")
 
   def pool(self, hidden: torch.Tensor, input_ids: torch.Tensor, attention_mask: torch.Tensor | None):
+    if self.pooling == "attn":
+      return self.attn_pool(hidden, attention_mask)
     if self.pooling == "marker":
       marker_mask = input_ids == self.marker_token_id
       counts = marker_mask.sum(dim=1)
@@ -74,6 +94,12 @@ class JebDecisionModel(nn.Module):
     hidden = self.encoder.encode(input_ids, attention_mask=attention_mask)
     pooled = self.pool(hidden, input_ids, attention_mask)
     return self.decision_head(pooled).squeeze(-1)
+
+  def head_parameters(self):
+    params = list(self.decision_head.parameters())
+    if self.attn_pool is not None:
+      params.extend(self.attn_pool.parameters())
+    return params
 
   @staticmethod
   def group_scores(flat_scores: torch.Tensor, option_counts: list[int]) -> torch.Tensor:
@@ -99,17 +125,7 @@ class JebDecisionModel(nn.Module):
     return {
         "model_type": "jeb_decision_v1",
         "tokenizer_name": tokenizer_name,
-        "config": {
-            "vocab_size": self.config.vocab_size,
-            "hidden_size": self.config.hidden_size,
-            "num_layers": self.config.num_layers,
-            "num_heads": self.config.num_heads,
-            "intermediate_size": self.config.intermediate_size,
-            "max_seq_len": self.config.max_seq_len,
-            "embed_dim": self.config.embed_dim,
-            "dropout": self.config.dropout,
-            "rope_theta": self.config.rope_theta,
-        },
+        "config": self.config.to_dict(),
         "head_hidden": self.head_hidden,
         "pooling": self.pooling,
         "marker_token_id": self.marker_token_id,
@@ -120,7 +136,7 @@ class JebDecisionModel(nn.Module):
 
   @classmethod
   def from_checkpoint(cls, payload: dict) -> "JebDecisionModel":
-    config = JebConfig(**payload["config"])
+    config = JebConfig.from_dict(payload["config"])
     model = cls(
         config=config,
         head_hidden=payload["head_hidden"],

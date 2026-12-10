@@ -22,9 +22,11 @@ from src.decision_data import (
     make_decision_collator,
 )
 from src.precision import autocast_dtype
+from src.utils import atomic_save, configure_torch_backends, cosine_warmup_multiplier, resolve_device
 
 
-DEFAULT_DATASETS = ["commonsense_qa", "arc_easy", "arc_challenge", "openbookqa"]
+DEFAULT_DATASETS = ["sciq", "race", "boolq"]
+GROUNDED_DATASETS = ["sciq", "race", "boolq"]
 
 
 def parse_args(argv=None):
@@ -39,7 +41,7 @@ def parse_args(argv=None):
       nargs="+",
       choices=sorted(HF_DECISION_DATASETS),
       default=DEFAULT_DATASETS,
-      help="Hugging Face decision datasets to mix (default: commonsense_qa arc_easy arc_challenge openbookqa)",
+      help="Hugging Face decision datasets to mix (default: sciq race boolq)",
   )
   parser.add_argument(
       "--val-datasets",
@@ -75,19 +77,20 @@ def parse_args(argv=None):
   parser.add_argument("--epochs", type=int, default=4)
   parser.add_argument("--batch-size", type=int, default=16)
   parser.add_argument("--eval-batch-size", type=int, default=32)
-  parser.add_argument("--encoder-lr", type=float, default=3e-5)
-  parser.add_argument("--head-lr", type=float, default=3e-4)
+  parser.add_argument("--encoder-lr", type=float, default=4e-5)
+  parser.add_argument("--head-lr", type=float, default=4e-4)
+  parser.add_argument("--layer-decay", type=float, default=0.9, help="layer-wise LR decay for encoder layers (1.0 disables)")
   parser.add_argument("--weight-decay", type=float, default=0.01)
   parser.add_argument("--warmup-ratio", type=float, default=0.1)
   parser.add_argument("--grad-clip", type=float, default=1.0)
   parser.add_argument("--dropout", type=float, default=0.1)
-  parser.add_argument("--label-smoothing", type=float, default=0.0)
+  parser.add_argument("--label-smoothing", type=float, default=0.05)
   parser.add_argument("--grad-accum", type=int, default=1)
   parser.add_argument("--resume-decision", default=None, help="continue training from a saved jeb_decision.pt checkpoint")
   parser.add_argument("--head-hidden", type=int, default=256)
-  parser.add_argument("--pooling", choices=("mean", "marker"), default="mean")
+  parser.add_argument("--pooling", choices=("attn", "mean", "marker"), default="attn")
   parser.add_argument("--freeze-encoder", action="store_true")
-  parser.add_argument("--max-seq-len", type=int, default=256, help="max sequence length for decision inputs (default: 256)")
+  parser.add_argument("--max-seq-len", type=int, default=384, help="max sequence length for decision inputs (default: 384)")
   parser.add_argument("--log-every", type=int, default=200, help="print progress every N batches (0 disables)")
   parser.add_argument("--seed", type=int, default=42)
   parser.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), default="auto")
@@ -100,6 +103,8 @@ def parse_args(argv=None):
     parser.error("--dropout must be in [0, 1)")
   if not (0.0 <= args.label_smoothing < 1.0):
     parser.error("--label-smoothing must be in [0, 1)")
+  if not (0.0 < args.layer_decay <= 1.0):
+    parser.error("--layer-decay must be in (0, 1]")
   return args
 
 
@@ -179,25 +184,56 @@ def evaluate_decision(model: JebDecisionModel, loader: DataLoader, device: torch
   }
 
 
+def build_param_groups(
+    model: JebDecisionModel,
+    encoder_lr: float,
+    head_lr: float,
+    weight_decay: float,
+    layer_decay: float = 1.0,
+    freeze_encoder: bool = False,
+) -> list[dict]:
+  """Build AdamW param groups with decoupled weight decay and optional LLRD."""
+  groups: dict[tuple[float, float], list[nn.Parameter]] = {}
+
+  def add(param: nn.Parameter, lr: float):
+    if not param.requires_grad:
+      return
+    wd = weight_decay if param.ndim >= 2 else 0.0
+    groups.setdefault((lr, wd), []).append(param)
+
+  if not freeze_encoder:
+    num_layers = len(model.encoder.layers)
+    # Embeddings sit at depth (num_layers + 1); layer i sits at depth (num_layers - i).
+    emb_lr = encoder_lr * (layer_decay ** (num_layers + 1))
+    for module in (model.encoder.token_embeddings, model.encoder.embed_proj, model.encoder.embedding_norm):
+      for p in module.parameters():
+        add(p, emb_lr)
+    for idx, layer in enumerate(model.encoder.layers):
+      layer_lr = encoder_lr * (layer_decay ** (num_layers - idx))
+      for p in layer.parameters():
+        add(p, layer_lr)
+    for p in model.encoder.final_norm.parameters():
+      add(p, encoder_lr)
+
+  for p in model.head_parameters():
+    add(p, head_lr)
+
+  return [
+      {"params": params, "lr": lr, "weight_decay": wd, "base_lr": lr}
+      for (lr, wd), params in groups.items()
+  ]
+
+
 def save_checkpoint(model: JebDecisionModel, tokenizer_name: str, path: str | Path):
-  path = Path(path)
-  path.parent.mkdir(parents=True, exist_ok=True)
-  temporary = path.with_name(path.name + ".tmp")
-  try:
-    torch.save(model.checkpoint_payload(tokenizer_name), temporary)
-    temporary.replace(path)
-  finally:
-    temporary.unlink(missing_ok=True)
+  atomic_save(model.checkpoint_payload(tokenizer_name), path)
 
 
 def main(argv=None):
   args = parse_args(argv)
   torch.manual_seed(args.seed)
 
-  device = torch.device(args.device if args.device != "auto" else (
-      "cuda" if torch.cuda.is_available() else
-      "mps" if torch.backends.mps.is_available() else "cpu"
-  ))
+  device = resolve_device(args.device)
+  configure_torch_backends(device)
   amp_dtype = autocast_dtype(device)
   print(f"Device: {device}; precision: {amp_dtype or torch.float32}; pooling: {args.pooling}")
 
@@ -270,16 +306,14 @@ def main(argv=None):
       collate_fn=collate,
   )
 
-  param_groups = []
-  if not args.freeze_encoder:
-    enc_decay = [p for p in model.encoder.parameters() if p.requires_grad and p.ndim >= 2]
-    enc_no_decay = [p for p in model.encoder.parameters() if p.requires_grad and p.ndim < 2]
-    param_groups.append({"params": enc_decay, "lr": args.encoder_lr, "weight_decay": args.weight_decay, "base_lr": args.encoder_lr})
-    param_groups.append({"params": enc_no_decay, "lr": args.encoder_lr, "weight_decay": 0.0, "base_lr": args.encoder_lr})
-  head_decay = [p for p in model.decision_head.parameters() if p.requires_grad and p.ndim >= 2]
-  head_no_decay = [p for p in model.decision_head.parameters() if p.requires_grad and p.ndim < 2]
-  param_groups.append({"params": head_decay, "lr": args.head_lr, "weight_decay": args.weight_decay, "base_lr": args.head_lr})
-  param_groups.append({"params": head_no_decay, "lr": args.head_lr, "weight_decay": 0.0, "base_lr": args.head_lr})
+  param_groups = build_param_groups(
+      model,
+      encoder_lr=args.encoder_lr,
+      head_lr=args.head_lr,
+      weight_decay=args.weight_decay,
+      layer_decay=args.layer_decay,
+      freeze_encoder=args.freeze_encoder,
+  )
 
   optimizer = torch.optim.AdamW(
       param_groups,
@@ -293,10 +327,7 @@ def main(argv=None):
   warmup_steps = int(total_steps * args.warmup_ratio)
 
   def lr_mult(step: int) -> float:
-    if warmup_steps > 0 and step < warmup_steps:
-      return (step + 1) / warmup_steps
-    progress = min(1.0, (step - warmup_steps) / max(1, total_steps - warmup_steps))
-    return 0.05 + 0.95 * 0.5 * (1.0 + math.cos(math.pi * progress))
+    return cosine_warmup_multiplier(step, total_steps, warmup_steps, min_lr_ratio=0.05)
 
   best_acc = -1.0
   global_step = 0

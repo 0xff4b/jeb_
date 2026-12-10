@@ -2,7 +2,6 @@ import argparse
 from contextlib import nullcontext
 import math
 import os
-from pathlib import Path
 from time import perf_counter
 
 
@@ -94,15 +93,11 @@ from src.dataset import load_hf_dataset
 from src.jeb import Jeb
 from src.masking import mask_tokens
 from src.precision import autocast_dtype
+from src.utils import atomic_save, configure_torch_backends, cosine_warmup_multiplier, resolve_device
 
 
-device = (
-    torch.device("mps")
-    if torch.backends.mps.is_available()
-    else torch.device("cuda")
-    if torch.cuda.is_available()
-    else torch.device("cpu")
-)
+device = resolve_device()
+configure_torch_backends(device)
 print("using device: ", device)
 
 tokenizer = AutoTokenizer.from_pretrained(
@@ -124,14 +119,9 @@ next_milestone = next(milestones, None)
 
 
 def save_weights(path):
-  path = Path(path)
-  temporary = path.with_name(path.name + ".tmp")
   state_dict = {key: value.detach().cpu() for key, value in model.state_dict().items()}
-  try:
-    torch.save(state_dict, temporary)
-    temporary.replace(path)
-  finally:
-    temporary.unlink(missing_ok=True)
+  atomic_save(state_dict, path)
+
 
 decay_params = [p for p in model.parameters() if p.requires_grad and p.ndim >= 2]
 no_decay_params = [p for p in model.parameters() if p.requires_grad and p.ndim < 2]
@@ -152,13 +142,7 @@ min_lr_ratio = 0.1
 
 
 def lr_multiplier(step: int) -> float:
-  if warmup_steps > 0 and step < warmup_steps:
-    return (step + 1) / warmup_steps
-  if total_steps <= warmup_steps:
-    return 1.0
-  progress = min(1.0, (step - warmup_steps) / max(1, total_steps - warmup_steps))
-  cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
-  return min_lr_ratio + (1.0 - min_lr_ratio) * cosine
+  return cosine_warmup_multiplier(step, total_steps, warmup_steps, min_lr_ratio)
 
 
 amp_dtype = autocast_dtype(device)

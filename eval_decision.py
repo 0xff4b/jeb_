@@ -15,6 +15,7 @@ from src.decision_data import (
     load_jsonl_decision_dataset,
     make_decision_collator,
 )
+from src.utils import configure_torch_backends, resolve_device
 from train_decision import DEFAULT_DATASETS, evaluate_decision
 
 
@@ -65,10 +66,8 @@ def score_single(model: JebDecisionModel, tokenizer, device: torch.device, state
 
 def main(argv=None):
   args = parse_args(argv)
-  device = torch.device(args.device if args.device != "auto" else (
-      "cuda" if torch.cuda.is_available() else
-      "mps" if torch.backends.mps.is_available() else "cpu"
-  ))
+  device = resolve_device(args.device)
+  configure_torch_backends(device)
   payload = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
   model = JebDecisionModel.from_checkpoint(payload).to(device).eval()
   tokenizer = AutoTokenizer.from_pretrained(payload["tokenizer_name"])

@@ -156,9 +156,9 @@ class Jeb(nn.Module):
       if hasattr(module, "bias") and module.bias is not None:
         nn.init.zeros_(module.bias)
 
-  def encode(self, input_ids, attention_mask=None):
-    seq_len = input_ids.size(1)
-    x = self.embedding_norm(self.embed_proj(self.token_embeddings(input_ids)))
+  def encode_embeddings(self, token_embeds, attention_mask=None):
+    seq_len = token_embeds.size(1)
+    x = self.embedding_norm(self.embed_proj(token_embeds))
     cos, sin = self.rotary_emb(seq_len, x.device, x.dtype)
 
     attn_mask = None
@@ -170,6 +170,12 @@ class Jeb(nn.Module):
       x = layer(x, cos, sin, attn_mask=attn_mask)
 
     return self.final_norm(x)
+
+  def encode(self, input_ids, attention_mask=None):
+    return self.encode_embeddings(
+        self.token_embeddings(input_ids),
+        attention_mask=attention_mask,
+    )
 
   def forward(
       self,

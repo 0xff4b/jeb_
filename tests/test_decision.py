@@ -43,7 +43,7 @@ class DecisionModelTests(unittest.TestCase):
     def test_marker_pooling_and_padding_invariance(self):
         torch.manual_seed(0)
         cfg = self._small_config()
-        for pooling in ("mean", "marker"):
+        for pooling in ("attn", "mean", "marker"):
             with self.subTest(pooling=pooling):
                 model = JebDecisionModel(
                     cfg, head_hidden=12, pooling=pooling,
@@ -54,6 +54,19 @@ class DecisionModelTests(unittest.TestCase):
                 attn = torch.tensor([[1, 1, 1, 1, 0, 0]])
                 with torch.no_grad():
                     self.assertTrue(torch.allclose(model(ids_a, attn), model(ids_b, attn), atol=1e-5))
+
+    def test_layer_wise_lr_decay_param_groups(self):
+        from train_decision import build_param_groups
+        cfg = self._small_config()
+        model = JebDecisionModel(cfg, head_hidden=8, pooling="attn")
+        groups = build_param_groups(
+            model, encoder_lr=1e-4, head_lr=1e-3, weight_decay=0.01, layer_decay=0.8,
+        )
+        lrs = sorted({round(g["base_lr"], 10) for g in groups})
+        # Embedding (0.8^3), layer 0 (0.8^2), layer 1 (0.8^1), final_norm (1.0), head (1e-3)
+        self.assertGreaterEqual(len(lrs), 4)
+        self.assertAlmostEqual(lrs[-1], 1e-3)
+        self.assertLess(lrs[0], 1e-4)
 
     def test_group_scores_variable_option_counts(self):
         flat = torch.tensor([1.0, 2.0, 3.0, 0.5, 4.5])
@@ -112,8 +125,9 @@ class DecisionModelTests(unittest.TestCase):
 
     def test_train_decision_cli_defaults(self):
         args = parse_args([])
-        self.assertEqual(args.pooling, "mean")
-        self.assertIn("commonsense_qa", args.datasets)
+        self.assertEqual(args.pooling, "attn")
+        self.assertIn("sciq", args.datasets)
+        self.assertEqual(args.layer_decay, 0.9)
         self.assertEqual(args.epochs, 4)
 
 

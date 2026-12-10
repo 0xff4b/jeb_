@@ -3,6 +3,7 @@ from transformers import AutoTokenizer
 
 from src.config import JebConfig
 from src.jeb import Jeb
+from src.utils import configure_torch_backends, resolve_device
 
 
 PROBES = {
@@ -86,13 +87,8 @@ def report_probe(model, tokenizer, device, text, expected):
 
 
 def main():
-    device = (
-        torch.device("cuda")
-        if torch.cuda.is_available()
-        else torch.device("mps")
-        if torch.backends.mps.is_available()
-        else torch.device("cpu")
-    )
+    device = resolve_device()
+    configure_torch_backends(device)
     tokenizer = AutoTokenizer.from_pretrained("answerdotai/ModernBERT-base")
     config = JebConfig(vocab_size=len(tokenizer))
     model = Jeb(config).to(device)

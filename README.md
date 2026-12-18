@@ -25,7 +25,7 @@ The goal is a compact decision-making model that can run locally, without depend
 - **Purpose-built:** Optimize for decision quality, not leaderboard performance on general-purpose language modeling.
 - **Experimental:** Validate each architectural or training change against reproducible measurements.
 
-These are goals, not claims about the current implementation. Jeb currently uses a small Transformer encoder trained with masked language modeling. Ternary weights, the final decision-scoring architecture, and the target deployment footprint remain future work.
+These are goals, not claims about the current implementation. Jeb currently uses a small Pre-RMSNorm + RoPE + SwiGLU Transformer encoder pretrained with either masked language modeling (MLM) or ELECTRA Replaced Token Detection (RTD), paired with a cross-encoder decision head. Ternary weights and the sub-100 MB deployed footprint remain future work.
 
 ### Design principles
 
@@ -38,11 +38,11 @@ These are goals, not claims about the current implementation. Jeb currently uses
 
 ### Current status
 
-Jeb uses masked language modeling (MLM) to train a native Pre-RMSNorm + RoPE + SwiGLU Transformer encoder from scratch on the FineWeb `sample-10BT` dataset. The default architecture (`hidden_size=512`, `num_layers=10`, `num_heads=8`, `intermediate_size=1384`, factorized `embed_dim=256`) has about 32.0M trainable parameters excluding the shared token embedding/output weights and output bias, or 45.0M total with the 50,368-token ModernBERT vocabulary.
+Jeb trains a native Pre-RMSNorm + RoPE + SwiGLU Transformer encoder from scratch on the FineWeb `sample-10BT` dataset using either masked language modeling (`train_mlm.py`) or ELECTRA Replaced Token Detection with Gradient-Disentangled Embedding Sharing (`train_electra.py`). The default architecture (`hidden_size=512`, `num_layers=10`, `num_heads=8`, `intermediate_size=1384`, factorized `embed_dim=256`) has about 32.0M trainable parameters excluding the shared token embedding/output weights and output bias, or 45.0M total (~172 MB FP32) with the 50,368-token ModernBERT vocabulary.
 
-The project has explored different masking strategies and evaluated checkpoints using held-out MLM validation and fixed prediction probes. These experiments are intended to establish a baseline and identify the limitations of the current architecture and objective.
+Pretrained encoders are fine-tuned end-to-end as `state + question + candidate -> score` cross-encoders (`train_decision.py`, `eval_decision.py`) using learned attention pooling and layer-wise learning rate decay (LLRD).
 
-The current model is a research starting point, not yet the final decision model.
+The current model is an active research baseline, not yet the final deployed decision model.
 
 ## Setup
 
@@ -151,14 +151,24 @@ This conditioning change requires a fresh training run. Older checkpoints lack `
 
 The v2 encoder (Pre-RMSNorm, RoPE, SwiGLU, factorized 256-dim tied embeddings) replaces the earlier `nn.TransformerEncoder` architecture, so older checkpoints cannot load with the new defaults. Preserve older checkpoints separately before training: `train_mlm.py` still writes `jeb_mlm.pt` at completion. Improved semantic predictions must be verified after retraining.
 
-## Decision-scoring fine-tuning
+## ELECTRA (RTD) pretraining
 
-Jeb can be fine-tuned end-to-end as a `state + question + candidate -> score` cross-encoder on top of a pretrained v2 MLM checkpoint using `src/decision.py`, `src/decision_data.py`, `train_decision.py`, and `eval_decision.py`.
-
-Supported Hugging Face datasets: `commonsense_qa`, `arc_easy`, `arc_challenge`, `openbookqa`, `sciq`, `hellaswag`, `race`, `winogrande`, and `boolq` (or local JSONL files via `--train-jsonl` / `--val-jsonl`). Key training flags include `--datasets`, `--val-datasets`, `--pooling (mean|marker)`, `--max-seq-len`, `--grad-accum`, `--label-smoothing`, `--dropout`, `--freeze-encoder`, and `--resume-decision`.
+Jeb also supports ELECTRA-style Replaced Token Detection (`src/electra.py`, `train_electra.py`), which pairs the 10-layer Jeb discriminator (45.0M total / 32.0M body) with a small 4-layer MLM generator (~3.2M body) using Gradient-Disentangled Embedding Sharing (GDES). The discriminator predicts real-vs-replaced on 100% of tokens and randomly crops 15% of batches to shorter lengths (`32`–`256` tokens, `--short-seq-prob`) so short real-world prompts stay in-distribution.
 
 ```sh
-uv run --locked python train_decision.py --mlm-checkpoint checkpoints/runpod-v2-5b-20261207/jeb_mlm_5000000000.pt
+uv run --locked python train_electra.py --batch-size 64 --grad-accum 2 --lr 6e-4 --token-budget 5000000000 --checkpoint-at 500000000 --checkpoint-at 1000000000 --checkpoint-at 5000000000
+```
+
+Exported checkpoints (`jeb_electra_<TOKENS>.pt` and `jeb_electra.pt`) merge the GDES embeddings into a standalone `Jeb` state dict and load directly into `train_decision.py` via `--mlm-checkpoint`.
+
+## Decision-scoring fine-tuning
+
+Jeb can be fine-tuned end-to-end as a `state + question + candidate -> score` cross-encoder on top of a pretrained v2 MLM or ELECTRA checkpoint using `src/decision.py`, `src/decision_data.py`, `train_decision.py`, and `eval_decision.py`.
+
+Supported Hugging Face datasets: `sciq`, `race`, `boolq` (default grounded mix), plus `commonsense_qa`, `arc_easy`, `arc_challenge`, `openbookqa`, `hellaswag`, and `winogrande` (or local JSONL files via `--train-jsonl` / `--val-jsonl`). Key training flags include `--datasets`, `--val-datasets`, `--pooling (attn|mean|marker)` (default: `attn`), `--layer-decay` (default: `0.9`), `--max-seq-len` (default: `384`), `--grad-accum`, `--label-smoothing` (default: `0.05`), `--dropout`, `--freeze-encoder`, and `--resume-decision`.
+
+```sh
+uv run --locked python train_decision.py --mlm-checkpoint checkpoints/runpod-electra-5b-20261210/jeb_electra_5000000000.pt
 uv run --locked python eval_decision.py --checkpoint jeb_decision.pt
 ```
 
@@ -168,10 +178,20 @@ Score ad-hoc candidates directly:
 uv run --locked python eval_decision.py --checkpoint jeb_decision.pt --state "It is raining." --question "What should you bring?" --option "An umbrella" --option "Sunglasses"
 ```
 
-### Current v2 baselines (reference)
+### Current v2 / ELECTRA baselines (reference)
 
 - **v2 5B MLM encoder** (32.0M body / 45.0M total, 172 MB FP32): WikiText-2 validation MLM loss `2.4740`, all-target accuracy `56.22%`, `[MASK]`-only accuracy `51.82%`.
-- **Decision fine-tuning baseline** (`jeb_decision.pt`, 4 epochs on `commonsense_qa` + `arc_easy` + `arc_challenge` + `openbookqa`, `mean` pooling): `36.80%` overall validation accuracy (MRR `0.5989`; OpenBookQA `52.00%`, ARC-Challenge `36.45%`, CommonsenseQA `32.68%`, ARC-Easy `32.46%`).
+- **Closed-book QA baseline** (`commonsense_qa` + `arc_easy` + `arc_challenge` + `openbookqa`, 2,590 val, `mean` pooling, v2 5B MLM): `36.80%` overall accuracy (MRR `0.5989`; OpenBookQA `52.00%`, ARC-Challenge `36.45%`, CommonsenseQA `32.68%`, ARC-Easy `32.46%`).
+- **Grounded decision benchmark** (`sciq` + `race` + `boolq`, 36,106 train / 4,000 val, `attn` pooling, LLRD `0.9`, 3 epochs):
+
+| Backbone (Pretraining Tokens) | Val Loss | Overall Acc | MRR | Margin | BoolQ (2-way) | RACE (4-way) | SciQ (4-way) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| ELECTRA @ 500M | 0.9467 | 53.80% | 0.7311 | +0.545 | 64.00% | 31.53% | 71.90% |
+| ELECTRA @ 1B | 0.9097 | 56.27% | 0.7469 | +0.584 | 64.40% | 35.20% | 75.70% |
+| ELECTRA @ 5B | 0.8490 | 60.50% | 0.7755 | +0.901 | 64.53% | 41.67% | 82.70% |
+| v2 MLM @ 5B | 0.8372 | 61.48% | 0.7791 | +0.791 | 65.40% | 43.80% | 82.10% |
+
+On short zero-shot real-life probes (weather commute decision and overdue-invoice email classification), ELECTRA @ 5B decisively outperformed v2 MLM @ 5B (`48.9%` #1 on weather, `72.6%` #1 on email billing vs. v2 MLM missing both), reflecting the benefit of RTD + short-sequence cropping.
 
 Note: `.pt` checkpoints are gitignored and must be copied separately when moving between machines.
 
